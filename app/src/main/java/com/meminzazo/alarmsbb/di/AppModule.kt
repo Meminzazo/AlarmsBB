@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.meminzazo.alarmsbb.data.local.ScheduleDatabase
 import com.meminzazo.alarmsbb.data.local.upgradeAlarms
+import com.meminzazo.alarmsbb.data.local.addAlarmDefaults
 import com.meminzazo.alarmsbb.data.repository.LocalSchedule
 import com.meminzazo.alarmsbb.domain.repository.ScheduleRepository
 import dagger.*
@@ -18,7 +19,7 @@ object AppModule {
     @Provides @Singleton
     fun database(@ApplicationContext context: Context) =
         Room.databaseBuilder(context, ScheduleDatabase::class.java, "schedule.db")
-            .addMigrations(upgradeAlarms).build()
+            .addMigrations(upgradeAlarms, addAlarmDefaults).build()
 
     @Provides
     fun repository(local: LocalSchedule): ScheduleRepository = local

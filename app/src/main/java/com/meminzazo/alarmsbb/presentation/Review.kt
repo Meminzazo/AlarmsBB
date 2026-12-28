@@ -1,7 +1,5 @@
 package com.meminzazo.alarmsbb.presentation
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.*
@@ -11,9 +9,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.meminzazo.alarmsbb.domain.model.*
@@ -23,16 +21,7 @@ import java.util.Locale
 
 fun LocalDate.label(): String = format(DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.forLanguageTag("es-MX")))
 
-@Composable
-fun PickTime(title: String, time: LocalTime?, change: (LocalTime) -> Unit) {
-    val context = LocalContext.current
-    TextButton(onClick = {
-        TimePickerDialog(context, { _, h, m -> change(LocalTime.of(h, m)) },
-            time?.hour ?: 7, time?.minute ?: 0, true).show()
-    }) { Text("$title\n${time ?: "Elegir"}") }
-}
-
-private fun leadLabel(minutes: Int): String {
+internal fun leadLabel(minutes: Int): String {
     val hours = minutes / 60
     val rest = minutes % 60
     return when {
@@ -112,14 +101,17 @@ private fun RowScope.DurationField(
 
 @Composable
 fun Review(rows: List<Draft>, saved: List<Shift>, lead: Int, model: ScheduleViewModel) {
-    val context = LocalContext.current
     val shifts = rows.mapNotNull { it.shift() }
     val duplicate = shifts.distinctBy { it.date }.size != shifts.size
+    val conflict = shifts.any { shift ->
+        val origin = shift.movedFrom
+        origin != null && (saved.any { it.date == shift.date && it.start != null } ||
+            shifts.any { it.date == origin })
+    }
     val changed = saved.filter { old -> old.sent && shifts.any { it.date == old.date } }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text("Revisa tu horario", style = MaterialTheme.typography.headlineMedium)
-            Text("Comprueba las fechas y agrega los días faltantes. Solo se actualizarán las fechas de esta lista.")
+            Text("Comprueba las fechas y horas. Los avisos pasados se omiten al guardar.")
             val working = rows.filterNot { it.rest }
             if (working.size > 1) {
                 Spacer(Modifier.height(12.dp))
@@ -135,15 +127,16 @@ fun Review(rows: List<Draft>, saved: List<Shift>, lead: Int, model: ScheduleView
                 Column(Modifier.padding(12.dp)) {
                     if (row.source.isNotBlank()) Text(row.source, style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(enabled = !row.fixedDate, onClick = {
-                            val date = row.date ?: LocalDate.now()
-                            DatePickerDialog(context, { _, y, m, d -> update(row.copy(date = LocalDate.of(y,m+1,d))) },
-                                date.year, date.monthValue-1, date.dayOfMonth).show()
-                        }) { Text(row.date?.label() ?: "Elegir fecha") }
-                        Spacer(Modifier.weight(1f))
+                        DateButton(row.date, row.date?.label() ?: "Elegir fecha", Modifier.weight(1f)) {
+                            update(row.copy(date = it))
+                        }
                         IconButton(onClick = { model.draft.value = rows.filterIndexed { i, _ -> i != index } }) {
                             Icon(Icons.Default.Close, "Quitar fila")
                         }
+                    }
+                    if (row.originalDate != null && row.originalDate != row.date) {
+                        Text("Se moverá el turno del ${row.originalDate.label()}.",
+                            style = MaterialTheme.typography.bodySmall)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(row.rest, { update(row.copy(rest = it)) })
@@ -160,30 +153,35 @@ fun Review(rows: List<Draft>, saved: List<Shift>, lead: Int, model: ScheduleView
                     if (shift == null) Text("Falta fecha o entrada", color = MaterialTheme.colorScheme.error)
                     shift?.alarm?.let {
                         Text("Despertar · ${it.toLocalTime()} · ${it.toLocalDate().label()}", fontWeight = FontWeight.Bold)
-                        if (it <= LocalDateTime.now()) Text("Hora pasada, sin aviso")
+                        if (it <= LocalDateTime.now()) Text("La hora de despertar ya pasó. Se omitirá este turno.")
                     }
                 }
             }
         }
         item {
             OutlinedButton({ model.draft.value = rows + Draft(lead = lead) }) { Text("Agregar día") }
+            if (conflict) Text("Ya existe un turno en esa fecha. Elige un día libre.",
+                color = MaterialTheme.colorScheme.error)
             if (duplicate) Text("Hay fechas repetidas. Deja una entrada por día.", color = MaterialTheme.colorScheme.error)
             changed.forEach {
                 Text("Ya enviaste ${it.alarm?.toLocalTime()} del ${it.alarm?.toLocalDate()?.label()}. Revisa si sigue activa en el Reloj anterior.", color = MaterialTheme.colorScheme.error)
             }
             Button({ model.save(shifts) }, Modifier.fillMaxWidth(),
-                enabled = !duplicate && shifts.isNotEmpty() && shifts.size == rows.size) { Text("Confirmar horario") }
+                enabled = !conflict && !duplicate && shifts.isNotEmpty() && shifts.size == rows.size) { Text("Confirmar horario") }
             TextButton({ model.draft.value = null }) { Text("Cancelar") }
         }
     }
 }
 
 @Composable
-fun Preferences(options: Settings, change: (Settings) -> Unit, openSetup: () -> Unit, checkUpdate: () -> Unit) {
+fun Preferences(options: Settings, change: (Settings) -> Unit, openSetup: () -> Unit,
+                checkUpdate: () -> Unit, openDefaults: () -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Ajustes", style = MaterialTheme.typography.headlineMedium)
+        FilledTonalButton(openDefaults, Modifier.fillMaxWidth()) { Text("Ajustes generales de alarmas") }
+        Text("Tono, volumen, vibración, repeticiones y fondo para las alarmas personales y de trabajo.",
+            style = MaterialTheme.typography.bodySmall)
         OutlinedButton(openSetup, Modifier.fillMaxWidth()) { Text("Permisos y batería") }
-        var name by remember(options.personName) { mutableStateOf(options.personName) }
+        var name by rememberSaveable(options.personName) { mutableStateOf(options.personName) }
         OutlinedTextField(name, { name = it.take(96) }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text("Nombre en el horario") },
             supportingText = { Text("Solo para tablas compartidas. Se guarda en este dispositivo.") })
@@ -193,6 +191,7 @@ fun Preferences(options: Settings, change: (Settings) -> Unit, openSetup: () -> 
                 Text(if (name.isBlank()) "Quitar nombre" else "Guardar nombre")
             }
         }
+        HorizontalDivider()
         Text("Anticipación para nuevos turnos", fontWeight = FontWeight.Bold)
         Text("Puedes ajustar cada día al revisar el horario. Los turnos ya guardados conservan su anticipación.")
         LeadPicker(options.lead) { change(options.copy(lead = it)) }

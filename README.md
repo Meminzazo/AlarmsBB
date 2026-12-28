@@ -20,7 +20,7 @@ En Samsung, revisa **Batería → Límites de uso en segundo plano → Aplicacio
 
 ## Importar la semana
 
-Comparte la imagen con AlarmsBB desde otra aplicación o pulsa **Inicio → Importar horario**. Para una tabla compartida, usa una captura recta con los nombres, los bordes, las siete fechas de lunes a domingo y las filas de entrada y salida. También se admiten listas individuales por fecha.
+Comparte la imagen con AlarmsBB desde otra aplicación o pulsa **Trabajo → Importar horario**. Para una tabla compartida, usa una captura recta con los nombres, los bordes, las siete fechas de lunes a domingo y las filas de entrada y salida. También se admiten listas individuales por fecha.
 
 El reconocimiento se ejecuta en el teléfono. Revisa los resultados, en especial las fechas calculadas, las celdas combinadas y los turnos que cruzan medianoche. Puedes elegir una anticipación para toda la semana y ajustarla por día. Pulsa **Confirmar horario** cuando las horas coincidan.
 
@@ -31,20 +31,23 @@ El reconocimiento se ejecuta en el teléfono. Revisa los resultados, en especial
 | 01:00 | 2 h 30 min | 22:30 del día anterior |
 | Descanso | — | Sin alarma laboral |
 
-Una nueva importación actualiza las fechas que confirmes. Un descanso elimina la alarma laboral de esa fecha. Las fechas omitidas y las alarmas personales se conservan. Puedes corregir un turno con el lápiz o añadirlo manualmente.
+Una nueva importación actualiza las fechas que confirmes. Un descanso elimina la alarma laboral de esa fecha. Las fechas omitidas y las alarmas personales se conservan. Se omiten los avisos que ya pasaron. Puedes corregir un turno con el lápiz o añadirlo manualmente.
 
 ## Personalizar el despertador
 
-- En **Personales**, pulsa **Nueva alarma** y elige una fecha o varios días de repetición.
+- Pulsa **+** junto a **Alarmas** para crear una alarma personal. Desliza las ruedas de horas y minutos o toca el número de arriba o abajo. Selecciona días para repetirla cada semana. El calendario permite elegir una fecha concreta y quitar la repetición al confirmar.
+- Cuando apagas una alarma personal de una sola vez, queda desactivada. Al volver a editarla, la fecha propuesta es el día siguiente al de edición. Se activa al guardar. Las semanales mantienen sus días.
+- Pulsa **+** junto a **Trabajo** para añadir un turno. Toca la hora de la alarma para ajustar la anticipación sin cambiar la entrada. Usa el lápiz para cambiar la fecha, la entrada o la salida del turno. Al apagar la alarma laboral se eliminan esa alarma y el turno asociado. Posponer conserva ambos. Al recuperar la programación se retiran los avisos laborales y descansos vencidos.
+- Desde el engranaje de **Ajustes**, abre **Ajustes generales de alarmas** para elegir el perfil común. Activa **Personalizar esta alarma** en el editor para usar otros valores.
 - Toca la hora para elegir un tono del teléfono, un archivo de audio, el volumen gradual, la vibración o una imagen de fondo.
-- Al sonar, desliza para apagar o pospón 5, 10 o 15 minutos. También puedes usar los controles de la notificación.
+- Al sonar, arrastra el círculo en cualquier dirección para apagar o pulsa **Posponer**. Con AlarmsBB en primer plano, **Vol+** pospone y **Vol−** apaga. También puedes usar la notificación.
 - Tras reiniciar el teléfono, desbloquéalo para que la aplicación pueda recuperar la programación. Si fuerzas la detención, vuelve a abrirla.
 
 ## Privacidad y permisos
 
 El nombre del horario, los turnos y las alarmas se guardan localmente. La aplicación procesa las capturas con ML Kit y guarda los turnos confirmados. No incluye imágenes del horario en las solicitudes de actualización. Android concede acceso a las imágenes y archivos que elijas.
 
-La app usa un servicio en primer plano para reproducir la alarma y recupera la programación tras cambios de hora, zona horaria, actualización o reinicio. El sistema y el fabricante pueden restringir la ejecución en segundo plano. Revisa las advertencias de Inicio.
+La app usa un servicio en primer plano para reproducir la alarma y recupera la programación tras cambios de hora, zona horaria, actualización o reinicio. El sistema y el fabricante pueden restringir la ejecución en segundo plano. Revisa las advertencias en la pantalla de alarmas.
 
 ## Actualizaciones
 

@@ -9,9 +9,19 @@ data class Shift(
     val start: LocalTime?,
     val end: LocalTime? = null,
     val lead: Int = 120,
-    val sent: Boolean = false
+    val sent: Boolean = false,
+    val movedFrom: LocalDate? = null
 ) {
     val alarm get() = start?.let { date.atTime(it).minusMinutes(lead.toLong()) }
+
+    // The wake-up immediately preceding this shift may fall on the previous day.
+    fun withWakeTime(time: LocalTime): Shift? {
+        val entry = start ?: return null
+        val minutes = (entry.toSecondOfDay() - time.toSecondOfDay()) / 60
+        return copy(lead = Math.floorMod(minutes, 24 * 60))
+    }
+
+    fun upcoming(now: LocalDateTime) = alarm?.isAfter(now) ?: (date >= now.toLocalDate())
 
     fun merge(previous: Shift?) = copy(sent = previous?.sent == true && previous.alarm == alarm)
 }
@@ -23,10 +33,12 @@ data class Draft(
     val end: LocalTime? = null,
     val rest: Boolean = false,
     val lead: Int = 120,
-    val fixedDate: Boolean = false
+    val originalDate: LocalDate? = null
 ) {
     fun shift(): Shift? {
         if (date == null || (!rest && start == null)) return null
-        return if (rest) Shift(date, null, lead = lead) else Shift(date, start, end, lead)
+        val origin = originalDate?.takeIf { it != date }
+        return if (rest) Shift(date, null, lead = lead, movedFrom = origin)
+            else Shift(date, start, end, lead, movedFrom = origin)
     }
 }

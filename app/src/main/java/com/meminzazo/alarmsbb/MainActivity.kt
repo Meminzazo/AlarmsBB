@@ -3,6 +3,8 @@ package com.meminzazo.alarmsbb
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.KeyEvent
+import com.meminzazo.alarmsbb.alarm.handleAlarmKey
 import androidx.activity.*
 import androidx.activity.compose.setContent
 import androidx.core.content.IntentCompat
@@ -20,6 +22,12 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
     private val model by viewModels<ScheduleViewModel>()
     @Inject lateinit var repo: ScheduleRepository
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        handleAlarmKey(event) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        handleAlarmKey(event) || super.onKeyUp(keyCode, event)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

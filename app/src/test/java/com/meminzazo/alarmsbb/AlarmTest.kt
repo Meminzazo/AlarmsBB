@@ -45,12 +45,58 @@ class AlarmTest {
         assertEquals(at(31,13,30).toEpochMilli(), alarm.trigger)
     }
 
+    private val defaults = AlarmProfile(tone = "content://audio/1", background = "content://photo/1",
+        volume = 30, gradual = false, vibration = 2, interval = 10, limit = 1)
+
+    @Test fun personalAndShiftAlarmsFollowChangesWithoutMoving() {
+        val personal = single.copy(weekdays = "135").next(friday, zone)
+        val work = Alarm.fromShift(shift, null, friday, zone)!!
+        for (alarm in listOf(personal, work, personal.copy(enabled = false, trigger = 0))) {
+            assertTrue(alarm.useDefaults)
+            val active = alarm.resolved(defaults)
+            assertEquals(alarm.copy(profile = defaults), active)
+            assertEquals(alarm, active.resolved(AlarmProfile()))
+        }
+    }
+
+    @Test fun generalSnoozeSettingsControlIntervalAndLimit() {
+        val delayed = single.resolved(defaults).snooze(friday)!!
+        assertEquals(at(25, 10, 10).toEpochMilli(), delayed.trigger)
+        assertNull(delayed.snooze(at(25, 10, 10)))
+    }
+
+    @Test fun personalOverrideIsIndependentUntilLinkedAgain() {
+        val custom = single.resolved(defaults).copy(useDefaults = false)
+        val changed = AlarmProfile(volume = 100, vibration = 0, limit = 0)
+        assertEquals(defaults, custom.resolved(changed).profile)
+        assertEquals(changed, custom.copy(useDefaults = true).resolved(changed).profile)
+    }
+
+    @Test fun profileEditKeepsLatestSnoozeOrDisabledState() {
+        val edit = single.copy(useDefaults = false, profile = defaults)
+        val delayed = single.snooze(friday)!!
+        val disabled = single.copy(enabled = false)
+        for (current in listOf(delayed, disabled)) {
+            val saved = current.withPreferencesFrom(edit)
+            assertEquals(current.copy(useDefaults = false, profile = defaults), saved)
+            assertEquals(current, saved.withPreferencesFrom(single))
+        }
+    }
+
+    @Test fun preferencesOnlyApplyToTheSameSchedule() {
+        assertFalse(single.sameSchedule(null))
+        assertFalse(single.sameSchedule(single.copy(time = "07:30")))
+        assertFalse(single.sameSchedule(single.copy(weekdays = "135")))
+        assertFalse(single.sameSchedule(single.copy(date = "2026-12-26")))
+        assertFalse(single.sameSchedule(single.copy(id = "another")))
+    }
+
     @Test fun customIntervalAndLimit() {
-        val first = single.copy(interval = 15, limit = 2).snooze(friday)!!
+        val first = single.copy(useDefaults = false, profile = AlarmProfile(interval = 15, limit = 2)).snooze(friday)!!
         val second = first.snooze(at(25,10,15))!!
         assertEquals(at(25,10,30).toEpochMilli(), second.trigger)
         assertNull(second.snooze(at(25,10,30)))
-        assertNull(single.copy(limit = 0).snooze(friday))
+        assertNull(single.resolved(AlarmProfile(limit = 0)).snooze(friday))
     }
 
     @Test fun snoozedRecurringAlarmResumesNormalSchedule() {
@@ -74,10 +120,12 @@ class AlarmTest {
     }
 
     @Test fun changedShiftUpdatesTimeButKeepsTone() {
-        val old = Alarm.fromShift(shift,null,friday,zone)!!.copy(tone = "custom")
+        val old = Alarm.fromShift(shift,null,friday,zone)!!
+            .copy(useDefaults = false, profile = AlarmProfile(tone = "custom"))
         val revised = Alarm.fromShift(shift.copy(lead = 30),old,friday,zone)!!
         assertEquals(old.id, revised.id)
-        assertEquals("custom", revised.tone)
+        assertFalse(revised.useDefaults)
+        assertEquals("custom", revised.resolved(AlarmProfile()).profile.tone)
         assertEquals(at(25,15).toEpochMilli(), revised.trigger)
     }
 

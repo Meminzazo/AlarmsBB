@@ -45,6 +45,15 @@ class RingService : Service() {
                             timeout?.cancel()
                             sound.stop()
                             active.value = null
+                            if (intent.action == DISMISS && current.isWork()) {
+                                try {
+                                    repository.dismiss(current)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    android.util.Log.e("AlarmsBB", "No se pudo retirar el turno completado", e)
+                                }
+                            }
                         } else {
                             Toast.makeText(this@RingService, "No se pudo posponer. Revisa los permisos.",
                                 Toast.LENGTH_LONG).show()
@@ -91,7 +100,7 @@ class RingService : Service() {
             val target = PendingIntent.getService(this, 0, control(this, alarm, command), PendingIntent.FLAG_IMMUTABLE)
             notification.addAction(Notification.Action.Builder(null, label, target).build())
         }
-        if (alarm.snoozes < alarm.limit) action(SNOOZE, "Posponer ${alarm.interval} min")
+        if (alarm.snoozes < alarm.profile.limit) action(SNOOZE, "Posponer ${alarm.profile.interval} min")
         action(DISMISS, "Apagar")
         startForeground(2, notification.build())
         timeout = scope.launch {

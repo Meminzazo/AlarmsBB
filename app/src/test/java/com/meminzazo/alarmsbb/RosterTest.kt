@@ -37,6 +37,7 @@ class RosterTest {
         scale: Int = 1,
         merged: Boolean = true,
         start: String = "15:30",
+        end: String = "00:00",
         target: String = "Alex Perez"
     ) = runBlocking {
         ReadRoster.read(grid(scale, merged), lead, target) { areas ->
@@ -50,7 +51,7 @@ class RosterTest {
                     top in 77..79 -> headers[x.indexOf(left) - 2]
                     top in 213..232 && left in 298..441 -> if (it.height / scale > 30) rest else ""
                     top == 213 -> start
-                    top == 232 -> "00:00"
+                    top == 232 -> end
                     else -> "09:00"
                 }
             }
@@ -101,12 +102,68 @@ class RosterTest {
     }
 
     @Test fun unreadableEntryDoesNotBecomeMidnightOrRest() {
-        val rows = read(start = "??:30", rest = "")
-        assertTrue(rows.all { it.shift() == null })
+        val rows = read(start = "??:30", end = "")
+        assertTrue(rows.filterIndexed { i, _ -> i !in 1..2 }.all { !it.rest && it.shift() == null })
+    }
+
+    @Test fun blankCellsAndArbitraryBannersAreDaysOff() {
+        for (label in listOf("", "Vacaciones", "Permiso especial", "Día no laborable", "Cierre anual 2026")) {
+            for (merged in listOf(true, false)) {
+                val rows = read(rest = label, merged = merged)
+                assertEquals(listOf(1, 2), rows.indices.filter { rows[it].rest })
+                assertTrue(rows.filter { it.rest }.all { it.shift()!!.alarm == null })
+            }
+        }
+        assertTrue(read(start = "", end = "", rest = "").all { it.rest && it.shift()!!.alarm == null })
+    }
+
+    @Test fun partialShiftsKeepTheKnownTimeForReview() {
+        val onlyExit = read(start = "", end = "18:30").first()
+        assertFalse(onlyExit.rest)
+        assertEquals(LocalTime.of(18, 30), onlyExit.end)
+        assertNull(onlyExit.shift())
+        assertTrue(onlyExit.source.contains("Revisa la entrada"))
+        val onlyEntry = read(end = "").first()
+        assertFalse(onlyEntry.rest)
+        assertEquals(LocalTime.of(15, 30), onlyEntry.start)
+        assertTrue(onlyEntry.source.contains("Revisa la salida"))
+    }
+
+    @Test fun timesVisibleOnlyInFullCellAreNotSilentlyDiscarded() {
+        val rows = read(rest = "08:00 16:00")
+        assertTrue(rows.slice(1..2).all { !it.rest && it.shift() == null })
     }
 
     @Test fun independentDaysCanAlsoBeOff() {
         assertEquals(2, read(merged = false, rest = "vacaciones").count { it.rest })
+    }
+
+    @Test fun noShiftIntoTotalsWhenNameDividerIsMissing() {
+        assertNull(RosterGrid.locate(805, 331) { col, row ->
+            row in y && col in 1..802 || row in 59..329 && col in x && col != 154
+        })
+    }
+
+    @Test fun conflictingYearAfterRetryStillBlocksImport() {
+        val table = grid()
+        val headers = listOf("28-dic-26", "29-dic-26", "30-dic-26", "31-dic-26",
+            "01-ene-21", "02-ene-27", "03-ene-27")
+        assertThrows(RosterIssue::class.java) {
+            runBlocking {
+                ReadRoster.read(table, 120, "Alex Perez", retry = { areas ->
+                    assertEquals(listOf(table.dates[4]), areas)
+                    listOf("01-ene-21")
+                }) { areas ->
+                    areas.map { area ->
+                        when (area) {
+                            table.names[3] -> "Alex Perez"
+                            in table.dates -> headers[table.dates.indexOf(area)]
+                            else -> "09:00"
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Test fun sharedScheduleNeverUsesTheIndividualParserWhenBordersAreMissing() {

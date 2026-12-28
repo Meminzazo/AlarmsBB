@@ -4,6 +4,7 @@ import androidx.room.*
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.meminzazo.alarmsbb.domain.model.Alarm
+import com.meminzazo.alarmsbb.domain.model.AlarmProfile
 import com.meminzazo.alarmsbb.domain.model.Shift
 import kotlinx.coroutines.flow.Flow
 import java.time.*
@@ -27,12 +28,31 @@ interface DayDao {
     @Query("SELECT * FROM DayEntity WHERE day = :day")
     suspend fun find(day: String): DayEntity?
 
+    @Query("DELETE FROM DayEntity WHERE day = :day")
+    suspend fun remove(day: String)
+
+    @Query("""DELETE FROM DayEntity WHERE day < :today AND NOT EXISTS
+        (SELECT 1 FROM Alarm WHERE id = 'work:' || DayEntity.day)""")
+    suspend fun removePastDays(today: String)
+
     @Upsert
     suspend fun save(days: List<DayEntity>)
 }
 
+@Entity
+data class AlarmDefaults(@Embedded val profile: AlarmProfile, @PrimaryKey val id: Int = 1)
+
 @Dao
 interface AlarmDao {
+    @Query("SELECT * FROM AlarmDefaults WHERE id = 1")
+    fun observeDefaults(): Flow<AlarmDefaults?>
+
+    @Query("SELECT * FROM AlarmDefaults WHERE id = 1")
+    suspend fun defaults(): AlarmDefaults?
+
+    @Upsert
+    suspend fun saveDefaults(defaults: AlarmDefaults)
+
     @Query("SELECT * FROM Alarm ORDER BY time")
     fun observe(): Flow<List<Alarm>>
 
@@ -58,7 +78,22 @@ val upgradeAlarms = object : Migration(1, 2) {
     }
 }
 
-@Database(entities = [DayEntity::class, Alarm::class], version = 2, exportSchema = false)
+val addAlarmDefaults = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE AlarmDefaults (
+            id INTEGER NOT NULL PRIMARY KEY, tone TEXT NOT NULL, background TEXT NOT NULL,
+            volume INTEGER NOT NULL, gradual INTEGER NOT NULL, vibration INTEGER NOT NULL,
+            interval INTEGER NOT NULL, `limit` INTEGER NOT NULL
+        )""")
+        db.execSQL("ALTER TABLE Alarm ADD COLUMN useDefaults INTEGER NOT NULL DEFAULT 1")
+        // Only the exact factory values of v2 should follow the new shared settings.
+        db.execSQL("""UPDATE Alarm SET useDefaults = 0 WHERE
+            tone <> '' OR background <> '' OR volume <> 85 OR gradual <> 1
+            OR vibration <> 1 OR interval <> 5 OR `limit` <> 3""")
+    }
+}
+
+@Database(entities = [DayEntity::class, Alarm::class, AlarmDefaults::class], version = 3, exportSchema = false)
 abstract class ScheduleDatabase : RoomDatabase() {
     abstract fun alarms(): AlarmDao
     abstract fun days(): DayDao

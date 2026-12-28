@@ -23,9 +23,9 @@ internal class RosterGrid private constructor(
         // A merged rest cell has no vertical rule between the affected days.
         val starts = (1..6).filter { day ->
             val x = columns[day + 2]
-            (x - 1..x + 1).any { edge ->
-                (row.top until row.bottom).count { dark(edge, it) } >= row.height * 0.65
-            }
+            (row.top until row.bottom).count { y ->
+                (x - 1..x + 1).any { dark(it, y) }
+            } >= row.height * 0.60
         }
         return (listOf(0) + starts + 7).zipWithNext { first, next ->
             DaySpan(first until next, Area(columns[first + 2], row.top, columns[next + 2], row.bottom))
@@ -51,24 +51,34 @@ internal class RosterGrid private constructor(
         fun locate(width: Int, height: Int, dark: (Int, Int) -> Boolean): RosterGrid? {
             val lengths = IntArray(height) { y -> (0 until width).count { x -> dark(x, y) } }
             val longest = lengths.maxOrNull() ?: return null
-            if (longest < width * 0.4) return null
-            val lines = centers(lengths.indices) { lengths[it] >= longest * 0.86 }
+            if (longest == 0 || longest < width * 0.4) return null
+            // A full row boundary crosses the name column. Half-row rules never do.
+            val reference = lengths.indexOf(longest)
+            val left = (0 until width).first { dark(it, reference) }
+            val right = (width - 1 downTo 0).first { dark(it, reference) }
+            val nameSample = left until left + longest / 7
+            val lines = centers(lengths.indices) { y ->
+                lengths[y] >= longest * 0.68 &&
+                    nameSample.count { dark(it, y) } >= nameSample.count() * 0.65
+            }
             for (index in 0 until lines.size - 2) {
                 val top = lines[index]
                 val bottom = lines[index + 1]
                 if (bottom - top < 12) continue
                 val edges = centers(0 until width) { x ->
-                    (top until bottom).count { dark(x, it) } >= (bottom - top) * 0.82
+                    (top until bottom).count { dark(x, it) } >= (bottom - top) * 0.70
                 }
-                // Collaborator, Entrada/Salida, seven weekdays, Total de Horas.
-                val columns = edges.windowed(11).firstOrNull { boundaries ->
-                    val step = (boundaries[9] - boundaries[2]) / 7.0
-                    step >= 15 && boundaries[1] - boundaries[0] > step * 1.3 &&
-                        (2..8).all { abs(boundaries[it + 1] - boundaries[it] - step) < step * 0.14 }
+                // The outer frame may be cropped. Require all seven day columns
+                // and the divider between names and Entrada/Salida, never the total.
+                val inner = edges.windowed(9).firstOrNull { boundaries ->
+                    val step = (boundaries[8] - boundaries[1]) / 7.0
+                    step >= 15 && boundaries[0] - left > step * 1.3 && right - boundaries[8] > step * 0.4 &&
+                        (1..7).all { abs(boundaries[it + 1] - boundaries[it] - step) < step * 0.14 }
                 } ?: continue
+                val first = edges.lastOrNull { it < inner.first() } ?: left
                 val rows = lines.drop(index)
-                if (rows.drop(1).zipWithNext().all { (a, b) -> b - a >= 12 })
-                    return RosterGrid(columns, rows, dark)
+                if (inner.first() - first >= 12 && rows.drop(1).zipWithNext().all { (a, b) -> b - a >= 12 })
+                    return RosterGrid(listOf(first) + inner, rows, dark)
             }
             return null
         }

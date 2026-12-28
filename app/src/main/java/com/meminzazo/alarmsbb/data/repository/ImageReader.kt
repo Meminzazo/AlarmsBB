@@ -33,7 +33,9 @@ class ImageReader @Inject constructor(@param:ApplicationContext private val cont
         try {
             val image = RosterImage(bitmap)
             image.grid()?.let { grid ->
-                return ReadRoster.read(grid, lead, personName) { areas -> image.recognize(reader, areas) }
+                return ReadRoster.read(grid, lead, personName,
+                    retry = { image.recognize(reader, it, retry = true) }
+                ) { image.recognize(reader, it) }
             }
             val result = reader.process(InputImage.fromBitmap(bitmap, 0)).await()
             val cells = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->

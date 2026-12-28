@@ -23,13 +23,13 @@ internal class AlarmSound(private val context: Context, private val scope: Corou
 
     fun play(alarm: Alarm) {
         audio.requestAudioFocus(focus)
-        if (alarm.vibration != 0) vibrate(alarm.vibration)
+        if (alarm.profile.vibration != 0) vibrate(alarm.profile.vibration)
         val choices = listOfNotNull(
-            alarm.tone.takeIf { it.isNotBlank() }?.let(Uri::parse),
+            alarm.profile.tone.takeIf { it.isNotBlank() }?.let(Uri::parse),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
         ).distinct().iterator()
-        val volume = alarm.volume / 100f
+        val volume = alarm.profile.volume / 100f
         fun attempt() {
             if (!choices.hasNext()) {
                 vibrate(1)
@@ -49,10 +49,10 @@ internal class AlarmSound(private val context: Context, private val scope: Corou
             media.setOnPreparedListener {
                 if (player !== media) return@setOnPreparedListener
                 media.isLooping = true
-                val initial = if (alarm.gradual) volume / 10 else volume
+                val initial = if (alarm.profile.gradual) volume / 10 else volume
                 media.setVolume(initial, initial)
                 media.start()
-                if (alarm.gradual) fade = scope.launch {
+                if (alarm.profile.gradual) fade = scope.launch {
                     for (step in 1..30) {
                         delay(1000)
                         val level = initial + (volume - initial) * step / 30

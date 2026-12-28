@@ -36,20 +36,60 @@ class LocalSchedule @Inject constructor(
 
     private val clock = db.alarms()
     private val mutex = Mutex()
+    private val ringingWork = mutableSetOf<String>()
     override val alarms = clock.observe()
+    override val defaults = clock.observeDefaults().map { it?.profile ?: AlarmProfile() }
+
+    override suspend fun saveDefaults(profile: AlarmProfile) = mutex.withLock {
+        clock.saveDefaults(AlarmDefaults(profile))
+    }
 
     override suspend fun save(rows: List<Shift>) = mutex.withLock {
         val now = Instant.now()
+        val local = now.atZone(ZoneId.systemDefault()).toLocalDateTime()
+        val upcoming = rows.filter { it.upcoming(local) }
+        require(rows.none { it.movedFrom != null && !it.upcoming(local) })
         val changes = db.withTransaction {
-            dao.save(rows.map { it.merge(dao.find(it.date.toString())?.shift()).entity() })
-            rows.associate { shift ->
+            val pending = mutableMapOf<String, Alarm?>()
+            for (shift in upcoming) {
                 val id = Alarm.key(shift.date)
-                val alarm = Alarm.fromShift(shift, clock.find(id), now)
+                val savedDay = dao.find(shift.date.toString())?.shift()
+                var previous = clock.find(id)
+                shift.movedFrom?.let { origin ->
+                    val oldId = Alarm.key(origin)
+                    // Never overwrite another shift, or leave both alarm IDs scheduled.
+                    require(savedDay?.start == null && previous == null && upcoming.none { it.date == origin })
+                    require(dao.find(origin.toString()) != null && oldId !in ringingWork)
+                    val old = clock.find(oldId)
+                    require(old == null || old.snoozes == 0)
+                    previous = old?.copy(id = id)
+                    clock.remove(oldId)
+                    dao.remove(origin.toString())
+                    pending[oldId] = null
+                }
+                dao.save(listOf(shift.merge(savedDay).entity()))
+                val alarm = Alarm.fromShift(shift, previous, now)
                 if (alarm == null) clock.remove(id) else clock.save(alarm)
-                id to alarm
+                pending[id] = alarm
             }
+            pending
         }
         changes.forEach { (id, alarm) -> scheduler.apply(id, alarm) }
+    }
+
+    override suspend fun changeWake(shift: Shift, edit: Alarm) = mutex.withLock {
+        val now = Instant.now()
+        val updated = db.withTransaction {
+            require(edit.id == Alarm.key(shift.date) && edit.id !in ringingWork)
+            require(dao.find(shift.date.toString())?.shift() == shift)
+            val current = requireNotNull(clock.find(edit.id))
+            val adjusted = requireNotNull(shift.withWakeTime(LocalTime.parse(edit.time)))
+            val next = requireNotNull(Alarm.fromShift(adjusted, current, now))
+            require(next.sameSchedule(edit) && next.enabled && next.trigger > now.toEpochMilli())
+            dao.save(listOf(adjusted.merge(shift).entity()))
+            next.withPreferencesFrom(edit).also { clock.save(it) }
+        }
+        scheduler.apply(edit.id, updated)
     }
 
     override suspend fun configure(options: Settings) {
@@ -67,6 +107,11 @@ class LocalSchedule @Inject constructor(
         scheduler.apply(alarm.id, alarm)
     }
 
+    override suspend fun updatePreferences(edit: Alarm) = mutex.withLock {
+        val current = requireNotNull(clock.find(edit.id))
+        clock.save(current.withPreferencesFrom(edit))
+    }
+
     override suspend fun put(alarm: Alarm) = mutex.withLock {
         store(alarm.next(Instant.now()))
     }
@@ -77,17 +122,46 @@ class LocalSchedule @Inject constructor(
         scheduler.apply(id, null)
     }
 
+    private suspend fun removeWork(alarm: Alarm) {
+        require(alarm.isWork())
+        db.withTransaction {
+            clock.remove(alarm.id)
+            // The key is the shift date, even when the alarm rang the night before.
+            dao.remove(alarm.id.removePrefix("work:"))
+        }
+        scheduler.apply(alarm.id, null)
+    }
+
+    override suspend fun dismiss(alarm: Alarm) = mutex.withLock {
+        if (!alarm.isWork()) return@withLock
+        ringingWork.remove(alarm.id)
+        val saved = clock.find(alarm.id) ?: return@withLock
+        if (saved.completedBy(alarm)) removeWork(saved)
+    }
+
     override suspend fun restore() = mutex.withLock {
         val now = Instant.now()
+        val local = now.atZone(ZoneId.systemDefault()).toLocalDateTime()
+        dao.removePastDays(local.toLocalDate().toString())
         // Convert schedules from v1 once. Leave alarms already handed to the old Clock disabled.
-        for (shift in days.first().filter { it.date >= LocalDate.now() && it.start != null }) {
+        for (shift in days.first().filter { it.start != null }) {
             if (clock.find(Alarm.key(shift.date)) == null) {
                 Reminders.cancel(context, shift.date.toString())
+                if (!shift.upcoming(local)) {
+                    dao.remove(shift.date.toString())
+                    continue
+                }
                 val alarm = Alarm.fromShift(shift, null, now) ?: continue
                 clock.save(if (shift.sent) alarm.copy(enabled = false, trigger = 0) else alarm)
             }
         }
-        for (alarm in alarms.first().filter { it.enabled }) {
+        for (alarm in alarms.first()) {
+            if (alarm.id in ringingWork) continue
+            if (alarm.expiredWork(now)) {
+                removeWork(alarm)
+                continue
+            }
+            if (!alarm.enabled) continue
             val remaining = alarm.trigger - now.toEpochMilli()
             val updated = when {
                 remaining in -60000L..0L -> alarm
@@ -103,8 +177,11 @@ class LocalSchedule @Inject constructor(
         val alarm = clock.find(id) ?: return@withLock null
         val now = Instant.now()
         if (!alarm.enabled || alarm.trigger != trigger || trigger > now.toEpochMilli() + 1000) return@withLock null
-        store(alarm.afterRing(now))
-        alarm
+        // Keep the same settings for this ring and its snooze action.
+        val active = if (alarm.useDefaults) alarm.resolved(clock.defaults()?.profile ?: AlarmProfile()) else alarm
+        store(active.afterRing(now))
+        if (active.isWork()) ringingWork.add(id)
+        active
     }
 
     override suspend fun postpone(alarm: Alarm): Boolean = mutex.withLock {
@@ -113,6 +190,7 @@ class LocalSchedule @Inject constructor(
         val saved = clock.find(alarm.id) ?: return@withLock false
         if (saved != alarm.afterRing(Instant.ofEpochMilli(alarm.trigger))) return@withLock false
         store(next)
+        ringingWork.remove(alarm.id)
         true
     }
 }

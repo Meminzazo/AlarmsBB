@@ -8,6 +8,7 @@ import com.meminzazo.alarmsbb.domain.repository.ScheduleRepository
 import com.meminzazo.alarmsbb.domain.usecase.RosterIssue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import java.time.LocalDateTime
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -18,6 +19,28 @@ class ScheduleViewModel @Inject constructor(
 ) : ViewModel() {
     val alarms = repo.alarms.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val editing = MutableStateFlow<Alarm?>(null)
+    val defaults = repo.defaults.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val editingDefaults = MutableStateFlow<AlarmProfile?>(null)
+
+    fun edit(alarm: Alarm) {
+        editing.value = alarm.forEditing(LocalDateTime.now()).resolved(defaults.value ?: return)
+    }
+
+    fun saveDefaults(profile: AlarmProfile) = runTask("No se pudieron guardar los ajustes generales.") {
+        repo.saveDefaults(profile)
+        editingDefaults.value = null
+        message.value = "Ajustes generales guardados."
+    }
+
+    fun updatePreferences(edit: Alarm) = runTask("La alarma cambió. Vuelve a abrirla e inténtalo de nuevo.") {
+        repo.updatePreferences(edit)
+        editing.value = null
+    }
+
+    fun changeWake(shift: Shift, edit: Alarm) = runTask("El turno cambió o la hora ya pasó. Revisa el horario.") {
+        repo.changeWake(shift, edit)
+        editing.value = null
+    }
 
     fun put(alarm: Alarm) = runTask("No se pudo programar la alarma. Revisa los permisos.") {
         repo.put(alarm)
@@ -73,9 +96,20 @@ class ScheduleViewModel @Inject constructor(
     }
 
     fun save(rows: List<Shift>) = runTask("Revisa los turnos y las alarmas. No se pudo completar el guardado.") {
-        repo.save(rows)
+        val now = LocalDateTime.now()
+        if (rows.any { it.movedFrom != null && !it.upcoming(now) }) {
+            message.value = "Elige una hora de despertar futura para mover el turno."
+            return@runTask
+        }
+        val upcoming = rows.filter { it.upcoming(now) }
+        if (upcoming.isEmpty()) {
+            message.value = "No hay turnos ni descansos pendientes para guardar."
+            return@runTask
+        }
+        repo.save(upcoming)
         draft.value = null
-        message.value = "Horario guardado en AlarmsBB."
+        message.value = if (upcoming.size == rows.size) "Horario guardado."
+            else "Horario guardado. Se omitieron los días y avisos pasados."
     }
 
     fun configure(value: Settings) = runTask("No se pudieron guardar los ajustes.") {
