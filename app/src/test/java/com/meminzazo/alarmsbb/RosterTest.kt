@@ -30,15 +30,16 @@ class RosterTest {
     }
 
     private fun read(
-        names: Map<Int, String> = mapOf(3 to "Mauricio Hernandez"),
+        names: Map<Int, String> = mapOf(3 to "Alex Perez"),
         headers: List<String> = dates,
         rest: String = "DESCANSO",
         lead: Int = 120,
         scale: Int = 1,
         merged: Boolean = true,
-        start: String = "15:30"
+        start: String = "15:30",
+        target: String = "Alex Perez"
     ) = runBlocking {
-        ReadRoster.read(grid(scale, merged), lead) { areas ->
+        ReadRoster.read(grid(scale, merged), lead, target) { areas ->
             areas.map {
                 val left = it.left / scale
                 val top = it.top / scale
@@ -56,7 +57,13 @@ class RosterTest {
         }
     }
 
-    @Test fun week51UsesOnlyMauricioAndSkipsMergedRest() {
+    @Test fun requiresLocalNameBeforeReadingSharedTable() {
+        assertThrows(RosterIssue::class.java) { read(target = "") }
+        val rows = read(names = mapOf(3 to "Persona Prueba"), target = "Persona Prueba")
+        assertEquals(LocalTime.of(15,30), rows.first().start)
+    }
+
+    @Test fun week51UsesOnlySelectedRowAndSkipsMergedRest() {
         val rows = read()
         assertEquals(7, rows.size)
         assertEquals((14..20).map { LocalDate.of(2026,12,it) }, rows.map { it.date })
@@ -68,18 +75,18 @@ class RosterTest {
     }
 
     @Test fun normalizesNamesAndHonorsCustomLeadAndScale() {
-        val rows = read(mapOf(3 to "MAURICIO  HERNÁNDEZ"), scale = 2, lead = 45)
+        val rows = read(mapOf(3 to "ALEX  PÉREZ"), scale = 2, lead = 45)
         assertEquals(LocalTime.of(14,45), rows.first().shift()!!.alarm!!.toLocalTime())
     }
 
     @Test fun findsPersonAfterReordering() {
-        val rows = read(mapOf(1 to "Mauricio Hernandez"))
+        val rows = read(mapOf(1 to "Alex Perez"))
         assertTrue(rows.all { it.start == LocalTime.of(9,0) })
     }
 
     @Test fun missingOrDuplicateNamesStopImport() {
-        assertThrows(RosterIssue::class.java) { read(mapOf(2 to "Mauricio Hernandez Diaz")) }
-        assertThrows(RosterIssue::class.java) { read(mapOf(1 to "Mauricio Hernandez", 3 to "Mauricio Hernández")) }
+        assertThrows(RosterIssue::class.java) { read(mapOf(2 to "Alex Perez Diaz")) }
+        assertThrows(RosterIssue::class.java) { read(mapOf(1 to "Alex Perez", 3 to "Alex Pérez")) }
     }
 
     @Test fun yearBoundaryAndMissingHeader() {

@@ -66,10 +66,10 @@ class ScheduleViewModel @Inject constructor(
     }
 
     fun read(uri: Uri) = runTask("No se pudo leer la imagen. Prueba con otra captura.") {
-        val lead = repo.settings.first().lead
-        val rows = reader.read(uri, lead)
+        val options = repo.settings.first()
+        val rows = reader.read(uri, options.lead, options.personName)
         if (rows.isEmpty()) message.value = "No se detectaron turnos. Puedes agregarlos manualmente."
-        draft.value = rows.ifEmpty { listOf(Draft(lead = lead)) }
+        draft.value = rows.ifEmpty { listOf(Draft(lead = options.lead)) }
     }
 
     fun save(rows: List<Shift>) = runTask("Revisa los turnos y las alarmas. No se pudo completar el guardado.") {
@@ -78,7 +78,7 @@ class ScheduleViewModel @Inject constructor(
         message.value = "Horario guardado en AlarmsBB."
     }
 
-    fun configure(value: Settings) = runTask("No se pudieron actualizar los avisos.") {
+    fun configure(value: Settings) = runTask("No se pudieron guardar los ajustes.") {
         repo.configure(value)
     }
 }

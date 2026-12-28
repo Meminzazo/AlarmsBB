@@ -9,7 +9,6 @@ import java.time.DayOfWeek
 class RosterIssue(val reason: String) : Exception(reason)
 
 internal object ReadRoster {
-    const val PERSON = "Mauricio Hernandez"
     private val months = "ene feb mar abr may jun jul ago sep oct nov dic".split(" ")
     private val header = Regex("""(\d{1,2})[-/.]?([a-z]{3,10}|\d{1,2})[-/.]?(\d{4}|\d{2})""")
     private val time = Regex("""(\d{1,2})[:.](\d{2})""")
@@ -42,10 +41,12 @@ internal object ReadRoster {
         return runCatching { LocalTime.of(h.toInt(), m.toInt()) }.getOrNull()
     }
 
-    suspend fun read(grid: RosterGrid, lead: Int, recognize: suspend (List<Area>) -> List<String>): List<Draft> {
+    suspend fun read(grid: RosterGrid, lead: Int, personName: String, recognize: suspend (List<Area>) -> List<String>): List<Draft> {
+        val target = name(personName)
+        if (target.isEmpty()) throw RosterIssue("Guarda tu nombre en Ajustes antes de importar una tabla compartida.")
         val names = recognize(grid.names)
-        val person = names.indices.singleOrNull { name(names[it]) == name(PERSON) }
-            ?: throw RosterIssue("No pude identificar una única fila de $PERSON. Incluye la columna de nombres completa.")
+        val person = names.indices.singleOrNull { name(names[it]) == target }
+            ?: throw RosterIssue("No pude identificar una única fila de $personName. Incluye la columna de nombres completa.")
         val spans = grid.spans(person)
         val cells = spans.flatMap { span ->
             val area = span.area
@@ -81,7 +82,7 @@ internal object ReadRoster {
             }
             span.days.map { day ->
                 val note = if (dates[day] == null) " · Verifica la fecha calculada" else ""
-                Draft("$PERSON · $detail$note", monday.plusDays(day.toLong()), entry, exit, isRest, lead)
+                Draft("$personName · $detail$note", monday.plusDays(day.toLong()), entry, exit, isRest, lead)
             }
         }
     }

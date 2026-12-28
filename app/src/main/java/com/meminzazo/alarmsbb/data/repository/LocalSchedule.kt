@@ -19,6 +19,7 @@ import javax.inject.*
 private val Context.options by preferencesDataStore("preferences")
 private val lead = intPreferencesKey("lead")
 private val notice = stringPreferencesKey("notice")
+private val personName = stringPreferencesKey("person_name")
 private val weekly = intPreferencesKey("weekly")
 
 @Singleton
@@ -30,7 +31,7 @@ class LocalSchedule @Inject constructor(
     private val dao = db.days()
     override val days = dao.observe().map { list -> list.map { it.shift() } }
     override val settings = context.options.data.map {
-        Settings(it[lead] ?: 120, it[notice] ?: "20:00", it[weekly] ?: 5)
+        Settings(it[lead] ?: 120, it[notice] ?: "20:00", it[weekly] ?: 5, it[personName].orEmpty())
     }
 
     private val clock = db.alarms()
@@ -56,6 +57,7 @@ class LocalSchedule @Inject constructor(
             it[lead] = options.lead
             it[notice] = options.notice
             it[weekly] = options.weekly
+            it[personName] = options.personName
         }
         Reminders.week(context, options)
     }

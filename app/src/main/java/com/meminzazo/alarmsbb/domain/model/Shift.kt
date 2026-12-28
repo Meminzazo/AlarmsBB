@@ -2,7 +2,7 @@ package com.meminzazo.alarmsbb.domain.model
 
 import java.time.*
 
-data class Settings(val lead: Int = 120, val notice: String = "20:00", val weekly: Int = 5)
+data class Settings(val lead: Int = 120, val notice: String = "20:00", val weekly: Int = 5, val personName: String = "")
 
 data class Shift(
     val date: LocalDate,

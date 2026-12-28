@@ -179,10 +179,20 @@ fun Review(rows: List<Draft>, saved: List<Shift>, lead: Int, model: ScheduleView
 }
 
 @Composable
-fun Preferences(options: Settings, change: (Settings) -> Unit, openSetup: () -> Unit) {
+fun Preferences(options: Settings, change: (Settings) -> Unit, openSetup: () -> Unit, checkUpdate: () -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Ajustes", style = MaterialTheme.typography.headlineMedium)
         OutlinedButton(openSetup, Modifier.fillMaxWidth()) { Text("Permisos y batería") }
+        var name by remember(options.personName) { mutableStateOf(options.personName) }
+        OutlinedTextField(name, { name = it.take(96) }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("Nombre en el horario") },
+            supportingText = { Text("Solo para tablas compartidas. Se guarda en este dispositivo.") })
+        if (name.trim() != options.personName) {
+            TextButton({ change(options.copy(personName = name.trim())) },
+                enabled = name.isBlank() || name.any(Char::isLetter)) {
+                Text(if (name.isBlank()) "Quitar nombre" else "Guardar nombre")
+            }
+        }
         Text("Anticipación para nuevos turnos", fontWeight = FontWeight.Bold)
         Text("Puedes ajustar cada día al revisar el horario. Los turnos ya guardados conservan su anticipación.")
         LeadPicker(options.lead) { change(options.copy(lead = it)) }
@@ -198,5 +208,6 @@ fun Preferences(options: Settings, change: (Settings) -> Unit, openSetup: () -> 
                 Text(label)
             }
         }
+        UpdateSection(checkUpdate)
     }
 }

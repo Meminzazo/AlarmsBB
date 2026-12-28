@@ -32,7 +32,6 @@ import com.meminzazo.alarmsbb.alarm.AlarmScheduler
 import com.meminzazo.alarmsbb.alarm.RingService
 import com.meminzazo.alarmsbb.ClockActivity
 import androidx.activity.compose.BackHandler
-import com.meminzazo.alarmsbb.domain.usecase.ReadRoster
 import kotlinx.coroutines.delay
 
 @Composable
@@ -50,6 +49,7 @@ fun ScheduleScreen(model: ScheduleViewModel) {
     val busy by model.busy.collectAsStateWithLifecycle()
     val message by model.message.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    var updateRequest by remember { mutableIntStateOf(0) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { it?.let(model::read) }
     val setup = remember(context) { context.getSharedPreferences("alarm_setup", Context.MODE_PRIVATE) }
@@ -80,6 +80,8 @@ fun ScheduleScreen(model: ScheduleViewModel) {
             setup.edit { putBoolean("seen", true) }
             showSetup = false
         }
+        UpdatePrompt(updateRequest, canShow = !showSetup && ringing == null &&
+            rows == null && editing == null && !busy)
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }, bottomBar = {
             if (rows == null && editing == null) NavigationBar {
                 val icons = listOf(Icons.Default.Alarm, Icons.Default.History, Icons.Default.Settings)
@@ -108,7 +110,7 @@ fun ScheduleScreen(model: ScheduleViewModel) {
                         busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
                         editor != null -> AlarmEditor(editor, alarms.any { it.id == editor.id }, model)
                         draft != null -> Review(draft, days, prefs.lead, model)
-                        tab == 2 -> Preferences(prefs, model::configure) { showSetup = true }
+                        tab == 2 -> Preferences(prefs, model::configure, { showSetup = true }, { updateRequest++ })
                         else -> key(tab) {
                             Agenda(days, alarms, tab == 1, model, prefs.lead, access, { showSetup = true }) {
                                 picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
@@ -221,7 +223,7 @@ private fun Agenda(
                 if (!history) TextButton({ model.draft.value = listOf(Draft(lead = lead)) }) { Text("+ Agregar turno") }
             }
             if (visible.isEmpty()) Text(if (history) "Aún no hay días anteriores." else
-                "Importa la tabla completa con nombres y fechas. Buscaremos a ${ReadRoster.PERSON}.")
+                "Para tablas compartidas, guarda tu nombre en Ajustes e importa la captura con los nombres y las fechas.")
             else if (!history) Text("Toca la hora para personalizar el despertador.", style = MaterialTheme.typography.bodySmall)
         }
         items(visible, key = { it.date.toString() }) { shift ->
