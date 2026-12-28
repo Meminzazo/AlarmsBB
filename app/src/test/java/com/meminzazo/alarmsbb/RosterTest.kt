@@ -1,0 +1,111 @@
+package com.meminzazo.alarmsbb
+
+import com.meminzazo.alarmsbb.domain.usecase.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalTime
+
+class RosterTest {
+    // Boundaries transcribed from the week 51 screenshot. Tuesday and Wednesday share one cell.
+    private val x = listOf(1,154,225,298,370,442,514,586,658,730,802)
+    private val y = listOf(2,31,59,97,136,175,213,252,290,329)
+    private val dates = (14..20).map { "$it-dic-26" }
+
+    private fun grid(scale: Int = 1, merged: Boolean = true): RosterGrid {
+        return requireNotNull(RosterGrid.locate(805 * scale, 331 * scale) { px, py ->
+            val col = px / scale
+            val row = py / scale
+            when {
+                row in y && col in 1..802 -> true
+                row < 59 || row > 329 -> false
+                merged && col == 370 && row in 214..251 -> false
+                col in x -> true
+                row == 79 && col in 225..730 -> true
+                row == 233 && col in 154..730 && col !in 298..442 -> true
+                else -> false
+            }
+        })
+    }
+
+    private fun read(
+        names: Map<Int, String> = mapOf(3 to "Mauricio Hernandez"),
+        headers: List<String> = dates,
+        rest: String = "DESCANSO",
+        lead: Int = 120,
+        scale: Int = 1,
+        merged: Boolean = true,
+        start: String = "15:30"
+    ) = runBlocking {
+        ReadRoster.read(grid(scale, merged), lead) { areas ->
+            areas.map {
+                val left = it.left / scale
+                val top = it.top / scale
+                val person = y.indexOf(top) - 3
+                when {
+                    left == 1 -> names[person] ?: "Otro colaborador"
+                    left >= 730 -> error("Se incluyó el total de horas")
+                    top in 77..79 -> headers[x.indexOf(left) - 2]
+                    top in 213..232 && left in 298..441 -> if (it.height / scale > 30) rest else ""
+                    top == 213 -> start
+                    top == 232 -> "00:00"
+                    else -> "09:00"
+                }
+            }
+        }
+    }
+
+    @Test fun week51UsesOnlyMauricioAndSkipsMergedRest() {
+        val rows = read()
+        assertEquals(7, rows.size)
+        assertEquals((14..20).map { LocalDate.of(2026,12,it) }, rows.map { it.date })
+        assertEquals(listOf(15,16), rows.filter { it.rest }.map { it.date!!.dayOfMonth })
+        val shifts = rows.map { it.shift()!! }
+        assertEquals(listOf(14,17,18,19,20).map { LocalDate.of(2026,12,it).atTime(13,30) },
+            shifts.mapNotNull { it.alarm })
+        assertTrue(shifts.filter { it.start != null }.all { it.end == LocalTime.MIDNIGHT })
+    }
+
+    @Test fun normalizesNamesAndHonorsCustomLeadAndScale() {
+        val rows = read(mapOf(3 to "MAURICIO  HERNÁNDEZ"), scale = 2, lead = 45)
+        assertEquals(LocalTime.of(14,45), rows.first().shift()!!.alarm!!.toLocalTime())
+    }
+
+    @Test fun findsPersonAfterReordering() {
+        val rows = read(mapOf(1 to "Mauricio Hernandez"))
+        assertTrue(rows.all { it.start == LocalTime.of(9,0) })
+    }
+
+    @Test fun missingOrDuplicateNamesStopImport() {
+        assertThrows(RosterIssue::class.java) { read(mapOf(2 to "Mauricio Hernandez Diaz")) }
+        assertThrows(RosterIssue::class.java) { read(mapOf(1 to "Mauricio Hernandez", 3 to "Mauricio Hernández")) }
+    }
+
+    @Test fun yearBoundaryAndMissingHeader() {
+        val rows = read(headers = listOf("28-dic-26","29-dic-26","30-dic-26","31-dic-26","","02-ene-27","03-ene-27"))
+        assertEquals(LocalDate.of(2027,1,1), rows[4].date)
+        assertTrue(rows[4].source.contains("Verifica"))
+    }
+
+    @Test fun conflictingDatesOrNoDatesStopImport() {
+        assertThrows(RosterIssue::class.java) { read(headers = dates.dropLast(1) + "21-dic-26") }
+        assertThrows(RosterIssue::class.java) { read(headers = List(7) { "" }) }
+    }
+
+    @Test fun unreadableEntryDoesNotBecomeMidnightOrRest() {
+        val rows = read(start = "??:30", rest = "")
+        assertTrue(rows.all { it.shift() == null })
+    }
+
+    @Test fun independentDaysCanAlsoBeOff() {
+        assertEquals(2, read(merged = false, rest = "vacaciones").count { it.rest })
+    }
+
+    @Test fun sharedScheduleNeverUsesTheIndividualParserWhenBordersAreMissing() {
+        assertTrue(ReadRoster.looksShared(listOf("COLABORADOR", "Entrada 15:30")))
+        assertTrue(ReadRoster.looksShared(listOf(dates.joinToString(" "))))
+        assertFalse(ReadRoster.looksShared(listOf("25/12/2026 07:00 - 15:00", "26/12/2026 Descanso")))
+        assertNull(RosterGrid.locate(800, 330) { _, _ -> false })
+    }
+}

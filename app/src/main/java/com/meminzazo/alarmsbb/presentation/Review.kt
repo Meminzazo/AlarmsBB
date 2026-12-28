@@ -1,0 +1,202 @@
+package com.meminzazo.alarmsbb.presentation
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import com.meminzazo.alarmsbb.domain.model.*
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+fun LocalDate.label(): String = format(DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.forLanguageTag("es-MX")))
+
+@Composable
+fun PickTime(title: String, time: LocalTime?, change: (LocalTime) -> Unit) {
+    val context = LocalContext.current
+    TextButton(onClick = {
+        TimePickerDialog(context, { _, h, m -> change(LocalTime.of(h, m)) },
+            time?.hour ?: 7, time?.minute ?: 0, true).show()
+    }) { Text("$title\n${time ?: "Elegir"}") }
+}
+
+private fun leadLabel(minutes: Int): String {
+    val hours = minutes / 60
+    val rest = minutes % 60
+    return when {
+        minutes == 0 -> "Al entrar"
+        hours == 0 -> "$rest min antes"
+        rest == 0 -> "$hours h antes"
+        else -> "$hours h $rest min antes"
+    }
+}
+
+@Composable
+private fun LeadPicker(minutes: Int?, change: (Int) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    var custom by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { menu = true }) {
+            Text(minutes?.let(::leadLabel) ?: "Varios tiempos")
+            Icon(Icons.Default.ArrowDropDown, contentDescription = "Elegir anticipación")
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            listOf(0, 30, 60, 90, 120, 150, 180).forEach { value ->
+                DropdownMenuItem(
+                    text = { Text(leadLabel(value)) },
+                    trailingIcon = { if (minutes == value) Icon(Icons.Default.Check, "Seleccionado") },
+                    onClick = { menu = false; change(value) }
+                )
+            }
+            DropdownMenuItem(text = { Text("Personalizar…") }, onClick = {
+                menu = false
+                custom = true
+            })
+        }
+    }
+    if (custom) {
+        val initial = minutes ?: Settings().lead
+        var hours by remember { mutableStateOf((initial / 60).toString()) }
+        var mins by remember { mutableStateOf((initial % 60).toString()) }
+        val h = hours.toIntOrNull()?.takeIf { it in 0..23 }
+        val m = mins.toIntOrNull()?.takeIf { it in 0..59 }
+        AlertDialog(
+            onDismissRequest = { custom = false },
+            title = { Text("Tiempo antes de entrar") },
+            text = {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DurationField("Horas", hours, "0–23", h == null) { hours = it }
+                    DurationField("Minutos", mins, "0–59", m == null) { mins = it }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = h != null && m != null, onClick = {
+                    if (h != null && m != null) {
+                        custom = false
+                        change(h * 60 + m)
+                    }
+                }) { Text("Aplicar") }
+            },
+            dismissButton = { TextButton({ custom = false }) { Text("Cancelar") } }
+        )
+    }
+}
+
+@Composable
+private fun RowScope.DurationField(
+    title: String, value: String, range: String, invalid: Boolean, change: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { if (it.length <= 2 && it.all(Char::isDigit)) change(it) },
+        modifier = Modifier.weight(1f),
+        label = { Text(title) },
+        supportingText = { Text(range) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        isError = invalid
+    )
+}
+
+@Composable
+fun Review(rows: List<Draft>, saved: List<Shift>, lead: Int, model: ScheduleViewModel) {
+    val context = LocalContext.current
+    val shifts = rows.mapNotNull { it.shift() }
+    val duplicate = shifts.distinctBy { it.date }.size != shifts.size
+    val changed = saved.filter { old -> old.sent && shifts.any { it.date == old.date } }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Text("Revisa tu horario", style = MaterialTheme.typography.headlineMedium)
+            Text("Comprueba las fechas y agrega los días faltantes. Solo se actualizarán las fechas de esta lista.")
+            val working = rows.filterNot { it.rest }
+            if (working.size > 1) {
+                Spacer(Modifier.height(12.dp))
+                Text("Anticipación para todos los turnos", fontWeight = FontWeight.Bold)
+                LeadPicker(working.map { it.lead }.distinct().singleOrNull()) { minutes ->
+                    model.draft.value = rows.map { if (it.rest) it else it.copy(lead = minutes) }
+                }
+            }
+        }
+        itemsIndexed(rows) { index, row ->
+            fun update(value: Draft) { model.draft.value = rows.toMutableList().apply { set(index, value) } }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    if (row.source.isNotBlank()) Text(row.source, style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(enabled = !row.fixedDate, onClick = {
+                            val date = row.date ?: LocalDate.now()
+                            DatePickerDialog(context, { _, y, m, d -> update(row.copy(date = LocalDate.of(y,m+1,d))) },
+                                date.year, date.monthValue-1, date.dayOfMonth).show()
+                        }) { Text(row.date?.label() ?: "Elegir fecha") }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { model.draft.value = rows.filterIndexed { i, _ -> i != index } }) {
+                            Icon(Icons.Default.Close, "Quitar fila")
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(row.rest, { update(row.copy(rest = it)) })
+                        Text("Descanso")
+                    }
+                    if (!row.rest) {
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            PickTime("Entrada", row.start) { update(row.copy(start = it)) }
+                            PickTime("Salida", row.end) { update(row.copy(end = it)) }
+                        }
+                        LeadPicker(row.lead) { update(row.copy(lead = it)) }
+                    }
+                    val shift = row.shift()
+                    if (shift == null) Text("Falta fecha o entrada", color = MaterialTheme.colorScheme.error)
+                    shift?.alarm?.let {
+                        Text("Despertar · ${it.toLocalTime()} · ${it.toLocalDate().label()}", fontWeight = FontWeight.Bold)
+                        if (it <= LocalDateTime.now()) Text("Hora pasada, sin aviso")
+                    }
+                }
+            }
+        }
+        item {
+            OutlinedButton({ model.draft.value = rows + Draft(lead = lead) }) { Text("Agregar día") }
+            if (duplicate) Text("Hay fechas repetidas. Deja una entrada por día.", color = MaterialTheme.colorScheme.error)
+            changed.forEach {
+                Text("Ya enviaste ${it.alarm?.toLocalTime()} del ${it.alarm?.toLocalDate()?.label()}. Revisa si sigue activa en el Reloj anterior.", color = MaterialTheme.colorScheme.error)
+            }
+            Button({ model.save(shifts) }, Modifier.fillMaxWidth(),
+                enabled = !duplicate && shifts.isNotEmpty() && shifts.size == rows.size) { Text("Confirmar horario") }
+            TextButton({ model.draft.value = null }) { Text("Cancelar") }
+        }
+    }
+}
+
+@Composable
+fun Preferences(options: Settings, change: (Settings) -> Unit, openSetup: () -> Unit) {
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Ajustes", style = MaterialTheme.typography.headlineMedium)
+        OutlinedButton(openSetup, Modifier.fillMaxWidth()) { Text("Permisos y batería") }
+        Text("Anticipación para nuevos turnos", fontWeight = FontWeight.Bold)
+        Text("Puedes ajustar cada día al revisar el horario. Los turnos ya guardados conservan su anticipación.")
+        LeadPicker(options.lead) { change(options.copy(lead = it)) }
+        HorizontalDivider()
+        Text("Importación semanal", fontWeight = FontWeight.Bold)
+        PickTime("Hora del recordatorio", LocalTime.parse(options.notice)) { change(options.copy(notice = it.toString())) }
+        Text("Este aviso solo te recuerda importar la imagen. Las alarmas suenan en AlarmsBB.")
+        Text("Recordarme importar el horario", fontWeight = FontWeight.Bold)
+        listOf(5 to "Viernes", 6 to "Sábado", 0 to "Desactivado").forEach { (value, label) ->
+            Row(Modifier.fillMaxWidth().clickable { change(options.copy(weekly = value)) },
+                verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(options.weekly == value, { change(options.copy(weekly = value)) })
+                Text(label)
+            }
+        }
+    }
+}
